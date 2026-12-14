@@ -85,11 +85,23 @@ pub fn MetricVec(comptime L: type) type {
         // the only type that needs to be allocated is a []const u8.
         pub fn dupe(allocator: Allocator, value: L) !L {
             var owned: L = undefined;
+            var duped: usize = 0;
+            errdefer {
+                inline for (fnames, ftypes, 0..) |fname, ftype, i| {
+                    if (i < duped) {
+                        switch (@typeInfo(ftype)) {
+                            .pointer => allocator.free(@field(owned, fname)),
+                            else => {},
+                        }
+                    }
+                }
+            }
             inline for (fnames, ftypes) |fname, ftype| {
                 switch (@typeInfo(ftype)) {
                     .pointer => @field(owned, fname) = try allocator.dupe(u8, @field(value, fname)),
                     else => @field(owned, fname) = @field(value, fname), // all other fields are primitives
                 }
+                duped += 1;
             }
             return owned;
         }
@@ -129,18 +141,21 @@ pub fn MetricVec(comptime L: type) type {
             // took place. This is needed so that we can properly clean up.
             var len: usize = 0;
             var serialized: SerializedValues = undefined;
-            inline for (fnames, 0..) |fname, i| {
-                const s = try serializeValue(allocator, @field(values, fname));
-                serialized[i] = s;
-                len += s.str.len;
-            }
+            var serialized_count: usize = 0;
 
             // Any allocations done in serializeValue is short lived, because we'll
             // copy everything into the final attribute string.
             defer {
-                for (serialized) |s| {
+                for (serialized[0..serialized_count]) |s| {
                     if (s.allocated) allocator.free(s.str);
                 }
+            }
+
+            inline for (fnames, 0..) |fname, i| {
+                const s = try serializeValue(allocator, @field(values, fname));
+                serialized[i] = s;
+                serialized_count += 1;
+                len += s.str.len;
             }
 
             var buf = try allocator.alloc(u8, static_attribute_len + len);
