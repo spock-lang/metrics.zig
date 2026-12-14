@@ -159,6 +159,13 @@ pub fn HistogramVec(comptime V: type, comptime L: type, comptime upper_bounds: [
             }
         }
 
+        pub fn remove(self: *Self, labels: L) void {
+            switch (self.*) {
+                .noop => {},
+                .impl => |*impl| impl.remove(labels),
+            }
+        }
+
         pub fn write(self: *Self, writer: *std.Io.Writer) !void {
             switch (self.*) {
                 .noop => {},
@@ -334,9 +341,10 @@ pub fn HistogramVec(comptime V: type, comptime L: type, comptime upper_bounds: [
             }
 
             pub fn remove(self: *Impl, labels: L) void {
+                const io = self.io;
                 const kv = blk: {
-                    self.lock.lock();
-                    defer self.lock.unlock();
+                    self.lock.lockUncancelable(io);
+                    defer self.lock.unlock(io);
                     break :blk self.values.fetchRemove(labels) orelse return;
                 };
 
