@@ -47,7 +47,7 @@ pub fn Histogram(comptime V: type, comptime upper_bounds: []const V) type {
             sum: V,
             count: usize,
             preamble: []const u8,
-            buckets: [upper_bounds.len]V,
+            buckets: [upper_bounds.len]usize,
             output_sum_prefix: []const u8,
             output_count_prefix: []const u8,
             output_bucket_prefixes: [upper_bounds.len][]const u8,
@@ -73,7 +73,7 @@ pub fn Histogram(comptime V: type, comptime upper_bounds: []const V) type {
                         .output_count_prefix = output_count_prefix,
                         .output_bucket_prefixes = output_bucket_prefixes,
                         .output_bucket_inf_prefix = output_bucket_inf_prefix,
-                        .buckets = std.mem.zeroes([upper_bounds.len]V),
+                        .buckets = std.mem.zeroes([upper_bounds.len]usize),
                     };
                 }
             }
@@ -93,17 +93,17 @@ pub fn Histogram(comptime V: type, comptime upper_bounds: []const V) type {
                     return;
                 };
 
-                _ = @atomicRmw(V, &self.buckets[idx], .Add, 1, .monotonic);
+                _ = @atomicRmw(usize, &self.buckets[idx], .Add, 1, .monotonic);
             }
 
             pub fn write(self: *Impl, writer: *std.Io.Writer) !void {
                 try writer.writeAll(self.preamble);
 
-                var sum: V = 0;
+                var sum: usize = 0;
                 for (self.output_bucket_prefixes, 0..) |prefix, i| {
-                    sum += @atomicLoad(V, &self.buckets[i], .monotonic);
+                    sum += @atomicLoad(usize, &self.buckets[i], .monotonic);
                     try writer.writeAll(prefix);
-                    try m.write(sum, writer);
+                    try writer.printInt(sum, 10, .lower, .{});
                     try writer.writeByte('\n');
                 }
 
@@ -191,7 +191,7 @@ pub fn HistogramVec(comptime V: type, comptime L: type, comptime upper_bounds: [
                 sum: V,
                 count: usize,
                 mutex: Io.Mutex,
-                buckets: [upper_bounds.len]V,
+                buckets: [upper_bounds.len]usize,
                 // this gets glued to our output_bucket_prefixes
                 attributes: []const u8,
 
@@ -314,7 +314,7 @@ pub fn HistogramVec(comptime V: type, comptime L: type, comptime upper_bounds: [
                     .count = 0,
                     .mutex = .init,
                     .attributes = attributes,
-                    .buckets = std.mem.zeroes([upper_bounds.len]V),
+                    .buckets = std.mem.zeroes([upper_bounds.len]usize),
                 };
 
                 try self.lock.lock(io);
@@ -359,7 +359,7 @@ pub fn HistogramVec(comptime V: type, comptime L: type, comptime upper_bounds: [
                 var it = self.values.iterator();
                 while (it.next()) |kv| {
                     var value = kv.value_ptr;
-                    var bucket_counts: [upper_bounds.len]V = undefined;
+                    var bucket_counts: [upper_bounds.len]usize = undefined;
 
                     // copy our sum/count/bucket_counts out of Value into local variables
                     // to minimize our lock duration
@@ -380,12 +380,12 @@ pub fn HistogramVec(comptime V: type, comptime L: type, comptime upper_bounds: [
                     // glue is to our pre-generated prefix.
                     const append_attributes = attributes[1..];
 
-                    var sum: V = 0;
+                    var sum: usize = 0;
                     for (self.output_bucket_prefixes, bucket_counts) |prefix, bucket_count| {
                         sum += bucket_count;
                         try writer.writeAll(prefix);
                         try writer.writeAll(append_attributes);
-                        try m.write(sum, writer);
+                        try writer.printInt(sum, 10, .lower, .{});
                         try writer.writeByte('\n');
                     }
 
